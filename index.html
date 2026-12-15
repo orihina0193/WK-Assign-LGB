@@ -307,6 +307,7 @@ const isFixed=m=>m.tier>0&&m.tier<=10;
 const fixedAmt=m=>Math.min(cfg.t10,m.squad);
 // 各ギルドのティアが低い順に5人（キャプテン・手で選んだ副は除く）
 const GROUP=5;
+const GMAX=11;   // おまとめ対象はT11以下（T12以上はこだわらない）
 // 仲間ギルド（サブギルド）は人数をまとめて数える。全角・半角と大文字・小文字は区別しない
 const gKey=g=>g.normalize('NFKC').trim().toLowerCase();
 function allyNames(g){
@@ -317,10 +318,28 @@ const allyMembers=g=>{const a=allyNames(g);return members.filter(m=>m.guild.trim
 const allyLabel=g=>[...new Set(allyMembers(g).map(m=>m.guild.trim()))].join('＋');
 function guildGroups(skip){
   const by={};
-  members.forEach(m=>{const g=m.guild.trim();if(g&&!skip.has(m.id))(by[g]=by[g]||[]).push(m);});
+  members.forEach(m=>{const g=m.guild.trim();if(g&&m.tier<=GMAX&&!skip.has(m.id))(by[g]=by[g]||[]).push(m);});
   return Object.entries(by).map(([name,list])=>({name,list:list.sort((a,b)=>a.tier-b.tier||a.squad-b.squad||a.power-b.power||a.id-b.id).slice(0,GROUP),all:list}));
 }
 
+// まとめる人を選ぶ：前半・後半のどちらかが1人だけになるのをなるべく避け、なるべく多く(最大5人)、ティアの低い人から
+function pickSet(c){
+  c=c.slice(0,12);
+  if(c.length<=2)return c;
+  let best=null;
+  const n=c.length,max=Math.min(GROUP,n);
+  const go=(k,start,cur)=>{
+    if(cur.length===k){
+      const F=cur.filter(m=>m.time!=='second').length,L=cur.filter(m=>m.time!=='first').length;
+      const sc=[(F===1)+(L===1),-cur.length,cur.reduce((a,m)=>a+m.tier,0)];
+      if(!best||sc.some((v,j)=>v<best.sc[j]&&sc.slice(0,j).every((u,q)=>u===best.sc[q])))best={sc,list:cur.slice()};
+      return;
+    }
+    for(let i=start;i<n;i++){cur.push(c[i]);go(k,i+1,cur);cur.pop();}
+  };
+  for(let k=2;k<=max;k++)go(k,0,[]);
+  return best?best.list:c.slice(0,GROUP);
+}
 const fullAmt=m=>Math.floor(m.squad/10000)*10000;
 function trim(s){
   s.members.forEach(x=>{if(x.out)x.amt=0;});
@@ -428,7 +447,7 @@ function allocate(capIds,viceIds){
   groups.forEach(g=>{
     // 砲台の兵種を出せる人だけでまとめる（低いティアから5人まで。足りなければ少ないまま）
     const placed=new Set(sites.flatMap(x=>x.members.map(y=>y.id)));
-    const fit=i=>g.all.filter(m=>!placed.has(m.id)&&m.ok[specs[i]]&&hubOk(i,m)).slice(0,GROUP);
+    const fit=i=>pickSet(g.all.filter(m=>!placed.has(m.id)&&m.ok[specs[i]]&&hubOk(i,m)));
     const room=i=>cfg.cap-1-sites[i].members.length-fit(i).filter(m=>m.time!=='second').length;
     let c=idx.filter(i=>specs[i]&&fit(i).length&&room(i)>=0);
     const low=i=>fit(i).filter(m=>g.list.includes(m)).length;
@@ -711,6 +730,10 @@ function tierSummary(s){
   return Object.keys(cnt).map(Number).sort((a,b)=>b-a).map(t=>'T'+t+'×'+cnt[t]).join(' ')||'-';
 }
 const specText=m=>/T\s*\d/i.test(m.specRaw)?m.specRaw:`${m.specRaw} T${m.tier}`;
+function f1(list){
+  const F=list.filter(m=>m.time!=='second').length,L=list.filter(m=>m.time!=='first').length;
+  return [F===1&&list.length>1?'前半':'',L===1&&list.length>1?'後半':''].filter(x=>x).join('・');
+}
 function groupNote(i){
   const by={};
   (state[i].group||[]).forEach(id=>{const g=members[id].guild.trim();(by[g]=by[g]||[]).push(members[id]);});
@@ -721,6 +744,7 @@ function groupNote(i){
     const total=allyMembers(g).length;
     return `<p class="mu">まとめ配置：<b>${esc(g)}</b> ${list.map(m=>esc(m.name)).join('、')}</p>`
       +(total<GROUP?`<p class="warn">⚠ ${esc(allyLabel(g))}の参加は${total}人です（最低${GROUP}人）</p>`:'')
+      +(f1(list)?`<p class="warn">⚠ ${f1(list)}が1人だけです（シフトの都合）</p>`:'')
       +(bad.length?`<p class="warn">⚠ ${spec}を出せない人：${bad.join('、')}</p>`:'');
   }).join('');
 }
