@@ -903,7 +903,7 @@ const HEAD={front:'【19時〜23時】書いてある人数で送ってね。',
   late:'【23時〜翌3時】数字の人はその数で送ってね。「そのまま」の人は、入ったままでも、ポイントを取りに行って戻ってきてもOK（戻るときは（）の数で送ってね）。蓋係は一番最後にMAX！'};
 function siteText(kind,i){
   const s=state[i];if(s.captainId==null)return '';
-  const name=id=>members[id].name;
+  const name=id=>{const m=members[id],g=m.guild.trim();return `${m.name}（${g?g+' ':''}T${m.tier}）`;};
   if(kind==='front'){
     const list=[...s.members].sort((a,b)=>(b.id===s.viceId)-(a.id===s.viceId)||byStr(members[a.id],members[b.id]));
     return `【${SITES[i]}】${specOf(members[s.captainId])}\nキャプテン：${name(s.captainId)}\n副キャプテン：${s.viceId!=null?name(s.viceId):'なし'}\n`
